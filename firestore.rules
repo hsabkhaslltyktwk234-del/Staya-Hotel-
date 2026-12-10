@@ -1,0 +1,288 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['HOTEL_MANAGER', 'DEPARTMENT_MANAGER', 'EMPLOYEE'];
+    }
+
+    function isValidDepartment(dept) {
+      return dept in [
+        'RECEPTION',
+        'RESTAURANT',
+        'CAFETERIA',
+        'KITCHEN',
+        'HOUSEKEEPING',
+        'MAINTENANCE',
+        'SECURITY'
+      ];
+    }
+
+    function isValidAssignedDepartment(dept) {
+      return dept == 'NONE' || isValidDepartment(dept);
+    }
+
+    function isValidShift(shift) {
+      return shift in ['MORNING', 'EVENING', 'NIGHT', 'ROTATING'];
+    }
+
+    function isValidEmploymentStatus(status) {
+      return status in ['ACTIVE', 'ON_LEAVE', 'PROBATION', 'INACTIVE'];
+    }
+
+    // --- Database-Enforced RBAC Helpers ---
+    function isBootstrappedHotelManager() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email.lower() == 'sammadh135@gmail.com';
+    }
+
+    function hasAccountDoc() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/user_accounts/$(request.auth.uid));
+    }
+
+    function accountDoc() {
+      return get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data;
+    }
+
+    function isHotelManager() {
+      return isBootstrappedHotelManager() ||
+             (hasAccountDoc() && accountDoc().role == 'HOTEL_MANAGER');
+    }
+
+    function isDepartmentManager() {
+      return hasAccountDoc() &&
+             accountDoc().role == 'DEPARTMENT_MANAGER' &&
+             isValidDepartment(accountDoc().assignedDepartment);
+    }
+
+    function managedDepartment() {
+      return accountDoc().assignedDepartment;
+    }
+
+    function isEmployeeOwner(data) {
+      return isSignedIn() && (
+        data.ownerUid == request.auth.uid ||
+        (data.ownerEmail != '' &&
+         request.auth.token.email_verified == true &&
+         data.ownerEmail.lower() == request.auth.token.email.lower())
+      );
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserAccount(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.email is string && data.email.size() <= 160 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.role is string && isValidRole(data.role) &&
+             data.assignedDepartment is string && isValidAssignedDepartment(data.assignedDepartment) &&
+             (data.role != 'DEPARTMENT_MANAGER' || isValidDepartment(data.assignedDepartment)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEmployee(data) {
+      return data.ownerUid is string && data.ownerUid.size() <= 128 &&
+             data.ownerEmail is string && data.ownerEmail.size() <= 160 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 30 &&
+             data.age is int && data.age >= 16 && data.age <= 90 &&
+             data.nationality is string && data.nationality.size() >= 2 && data.nationality.size() <= 80 &&
+             data.country is string && data.country.size() >= 2 && data.country.size() <= 80 &&
+             data.jobTitle is string && data.jobTitle.size() >= 2 && data.jobTitle.size() <= 80 &&
+             data.department is string && isValidDepartment(data.department) &&
+             data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 60 &&
+             data.hireDate is string && data.hireDate.size() >= 4 && data.hireDate.size() <= 30 &&
+             data.photoData is string && data.photoData.size() <= 90000 &&
+             data.managerNotes is string && data.managerNotes.size() <= 1000 &&
+             data.shift is string && isValidShift(data.shift) &&
+             data.nationalId is string && data.nationalId.size() <= 40 &&
+             data.emergencyContact is string && data.emergencyContact.size() <= 40 &&
+             data.employmentStatus is string && isValidEmploymentStatus(data.employmentStatus) &&
+             data.createdByUid is string && isValidId(data.createdByUid) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection 1: /user_accounts/{userId} ---
+    match /user_accounts/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isHotelManager()
+      );
+
+      allow list: if isSignedIn() && (
+        isHotelManager() ||
+        resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'email', 'displayName', 'phone',
+                         'role', 'assignedDepartment', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'email', 'displayName', 'phone',
+                         'role', 'assignedDepartment', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserAccount(incoming()) &&
+                       (
+                         isBootstrappedHotelManager() ||
+                         (incoming().role == 'EMPLOYEE' && incoming().assignedDepartment == 'NONE')
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Hotel Manager updates role, assignedDepartment, or contact info
+                         (
+                           isHotelManager() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'role', 'assignedDepartment', 'displayName', 'phone', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Account owner updates own profile metadata only (cannot escalate role)
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().assignedDepartment == existing().assignedDepartment &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'email', 'displayName', 'phone', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isValidId(userId) && isHotelManager() && userId != request.auth.uid;
+    }
+
+    // --- Collection 2: /employees/{employeeId} ---
+    match /employees/{employeeId} {
+      allow get: if isSignedIn() && isValidId(employeeId) && (
+        isHotelManager() ||
+        (isDepartmentManager() && existing().department == managedDepartment()) ||
+        isEmployeeOwner(existing())
+      );
+
+      allow list: if isSignedIn() && (
+        isHotelManager() ||
+        (isDepartmentManager() && resource.data.department == managedDepartment()) ||
+        resource.data.ownerUid == request.auth.uid ||
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email != '' &&
+          resource.data.ownerEmail == request.auth.token.email.lower()
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(employeeId) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'ownerEmail', 'fullName', 'phone', 'age',
+                         'nationality', 'country', 'jobTitle', 'department',
+                         'experienceYears', 'hireDate', 'photoData', 'managerNotes',
+                         'shift', 'nationalId', 'emergencyContact', 'employmentStatus',
+                         'createdByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerEmail', 'fullName', 'phone', 'age',
+                         'nationality', 'country', 'jobTitle', 'department',
+                         'experienceYears', 'hireDate', 'photoData', 'managerNotes',
+                         'shift', 'nationalId', 'emergencyContact', 'employmentStatus',
+                         'createdByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEmployee(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       (
+                         // Action 1: Hotel Manager creates employee in any department
+                         isHotelManager() ||
+                         // Action 2: Department Manager creates employee in their own department ONLY
+                         (isDepartmentManager() && incoming().department == managedDepartment()) ||
+                         // Action 3: Employee creates their own profile document (no managerNotes override)
+                         (
+                           employeeId == request.auth.uid &&
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().managerNotes == '' &&
+                           incoming().employmentStatus == 'ACTIVE'
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(employeeId) &&
+                       isValidEmployee(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       (
+                         // Action 1: Hotel Manager can update any employee fields
+                         (
+                           isHotelManager() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'ownerUid', 'ownerEmail', 'fullName', 'phone', 'age',
+                             'nationality', 'country', 'jobTitle', 'department',
+                             'experienceYears', 'hireDate', 'photoData', 'managerNotes',
+                             'shift', 'nationalId', 'emergencyContact', 'employmentStatus',
+                             'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Department Manager can update employees in their own department ONLY (cannot change department)
+                         (
+                           isDepartmentManager() &&
+                           existing().department == managedDepartment() &&
+                           incoming().department == managedDepartment() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'ownerUid', 'ownerEmail', 'fullName', 'phone', 'age',
+                             'nationality', 'country', 'jobTitle',
+                             'experienceYears', 'hireDate', 'photoData', 'managerNotes',
+                             'shift', 'nationalId', 'emergencyContact', 'employmentStatus',
+                             'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Employee updates own personal details only (managerNotes & employmentStatus locked)
+                         (
+                           isEmployeeOwner(existing()) &&
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().managerNotes == existing().managerNotes &&
+                           incoming().employmentStatus == existing().employmentStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'ownerUid', 'ownerEmail', 'fullName', 'phone', 'age',
+                             'nationality', 'country', 'jobTitle', 'department',
+                             'experienceYears', 'hireDate', 'photoData',
+                             'shift', 'nationalId', 'emergencyContact',
+                             'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isValidId(employeeId) && isHotelManager();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Staya Hotel",
+  "description": "نظام إدارة موظفي فندق Staya Hotel مع صلاحيات محمية في قاعدة البيانات",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

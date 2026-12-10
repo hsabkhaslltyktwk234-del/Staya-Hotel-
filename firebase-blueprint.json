@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and RBAC role assignment for Staya Hotel.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google email address."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the signed-in user."
+        },
+        "phone": {
+          "type": "string",
+          "description": "User phone number for staff verification and contact."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["HOTEL_MANAGER", "DEPARTMENT_MANAGER", "EMPLOYEE"],
+          "description": "RBAC role enforced in Firestore rules."
+        },
+        "assignedDepartment": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "RECEPTION",
+            "RESTAURANT",
+            "CAFETERIA",
+            "KITCHEN",
+            "HOUSEKEEPING",
+            "MAINTENANCE",
+            "SECURITY"
+          ],
+          "description": "Department scope for Department Managers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "phone",
+        "role",
+        "assignedDepartment",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Staya Hotel staff member profile with department, personal info, and manager notes.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Linked Firebase Auth UID of the employee, or empty string if pending claim."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Optional lowercase Google email used to link pre-registered staff to their account."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Employee full name."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Employee phone number."
+        },
+        "age": {
+          "type": "integer",
+          "description": "Employee age in years."
+        },
+        "nationality": {
+          "type": "string",
+          "description": "Employee nationality."
+        },
+        "country": {
+          "type": "string",
+          "description": "Employee home country."
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Job title (e.g., Receptionist, Barista, Chef, Housekeeper)."
+        },
+        "department": {
+          "type": "string",
+          "enum": [
+            "RECEPTION",
+            "RESTAURANT",
+            "CAFETERIA",
+            "KITCHEN",
+            "HOUSEKEEPING",
+            "MAINTENANCE",
+            "SECURITY"
+          ],
+          "description": "Hotel department."
+        },
+        "experienceYears": {
+          "type": "integer",
+          "description": "Years of hospitality or role experience."
+        },
+        "hireDate": {
+          "type": "string",
+          "description": "Work start / hire date (YYYY-MM-DD)."
+        },
+        "photoData": {
+          "type": "string",
+          "description": "Compact base64 JPEG thumbnail data URI or empty string."
+        },
+        "managerNotes": {
+          "type": "string",
+          "description": "Manager evaluation and administrative notes."
+        },
+        "shift": {
+          "type": "string",
+          "enum": ["MORNING", "EVENING", "NIGHT", "ROTATING"],
+          "description": "Assigned work shift."
+        },
+        "nationalId": {
+          "type": "string",
+          "description": "National ID or residency document number."
+        },
+        "emergencyContact": {
+          "type": "string",
+          "description": "Emergency contact phone number."
+        },
+        "employmentStatus": {
+          "type": "string",
+          "enum": ["ACTIVE", "ON_LEAVE", "PROBATION", "INACTIVE"],
+          "description": "Current employment status."
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "UID of the user who created this record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerEmail",
+        "fullName",
+        "phone",
+        "age",
+        "nationality",
+        "country",
+        "jobTitle",
+        "department",
+        "experienceYears",
+        "hireDate",
+        "photoData",
+        "managerNotes",
+        "shift",
+        "nationalId",
+        "emergencyContact",
+        "employmentStatus",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/user_accounts/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User account records storing verified role and department access scope."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Hotel staff directory enforced by role-based access control."
+    }
+  }
+}
